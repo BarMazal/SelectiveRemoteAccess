@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SelectiveRemoteAccess — Browser Client</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #1a1a2e;
+    --panel:    #16213e;
+    --surface:  #0f3460;
+    --accent:   #e94560;
+    --accent2:  #53d8fb;
+    --text:     #e0e0e0;
+    --muted:    #888;
+    --border:   #2a2a4a;
+    --success:  #4caf50;
+    --warn:     #ff9800;
+  }
+
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ── Top bar ── */
+  #topbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  #topbar h1 { font-size: 14px; font-weight: 600; color: var(--accent2); white-space: nowrap; }
+  #topbar input[type=text] {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 5px 10px;
+    border-radius: 4px;
+    font-size: 13px;
+    width: 200px;
+  }
+  button {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 5px 14px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background 0.15s;
+  }
+  button:hover { background: var(--accent); border-color: var(--accent); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); }
+
+  #status {
+    margin-left: auto;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 12px;
+    background: var(--border);
+    white-space: nowrap;
+  }
+  #status.ok   { background: #1b4332; color: var(--success); }
+  #status.err  { background: #4a1515; color: var(--accent); }
+  #status.busy { background: #2a2000; color: var(--warn); }
+
+  #fps-wrap { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+  #fps-wrap input[type=range] { width: 80px; accent-color: var(--accent2); }
+
+  /* ── Main layout ── */
+  #main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ── Sidebar ── */
+  #sidebar {
+    width: 280px;
+    min-width: 180px;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  #sidebar-header {
+    padding: 8px 10px 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  #sidebar-header .row { display: flex; gap: 6px; }
+  #filter {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    width: 100%;
+  }
+  #list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 0;
+  }
+  #list::-webkit-scrollbar { width: 6px; }
+  #list::-webkit-scrollbar-track { background: transparent; }
+  #list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  .list-item {
+    padding: 7px 12px;
+    cursor: pointer;
+    font-size: 12px;
+    border-left: 3px solid transparent;
+    transition: background 0.1s;
+  }
+  .list-item:hover { background: rgba(255,255,255,0.05); }
+  .list-item.active { background: rgba(83,216,251,0.08); border-left-color: var(--accent2); }
+  .list-item .tag {
+    display: inline-block;
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    margin-right: 5px;
+    font-weight: 600;
+  }
+  .tag-mon { background: #1a3a2a; color: #4caf50; }
+  .tag-win { background: #1a2a3a; color: var(--accent2); }
+  .list-item .title { color: var(--text); }
+  .list-item .sub   { color: var(--muted); font-size: 11px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ── View area ── */
+  #view-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+  #info-bar {
+    padding: 4px 12px;
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  #canvas-wrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0a0a0a;
+    overflow: hidden;
+    position: relative;
+    outline: none;
+  }
+  #canvas-wrap:focus { outline: 2px solid var(--accent2); outline-offset: -2px; }
+  #remote-img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    display: block;
+    pointer-events: none;
+    image-rendering: auto;
+  }
+  #placeholder {
+    text-align: center;
+    color: var(--muted);
+  }
+  #placeholder .icon { font-size: 48px; margin-bottom: 10px; }
+  #placeholder p { font-size: 14px; }
+
+  #cursor-info {
+    position: absolute;
+    bottom: 8px;
+    right: 10px;
+    font-size: 11px;
+    color: var(--muted);
+    background: rgba(0,0,0,0.5);
+    padding: 2px 7px;
+    border-radius: 3px;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<!-- ── Top bar ─────────────────────────────────────────────── -->
+<div id="topbar">
+  <h1>⬡ SelectiveRemoteAccess</h1>
+  <input id="server-addr" type="text" value="localhost:8765" placeholder="host:8765" spellcheck="false">
+  <button id="btn-connect" class="primary" onclick="toggleConnect()">Connect</button>
+  <button id="btn-refresh" disabled onclick="refreshList()">Refresh list</button>
+
+  <div id="fps-wrap">
+    FPS <input id="fps-range" type="range" min="1" max="30" value="10" oninput="onFpsChange(this.value)">
+    <span id="fps-label">10</span>
+  </div>
+
+  <div id="status" class="err">Disconnected</div>
+</div>
+
+<!-- ── Main layout ─────────────────────────────────────────── -->
+<div id="main">
+
+  <!-- Sidebar -->
+  <div id="sidebar">
+    <div id="sidebar-header">
+      <div class="row">
+        <span style="font-size:12px;color:var(--muted);align-self:center">Filter:</span>
+        <input id="filter" type="text" placeholder="type to filter…" oninput="applyFilter()">
+      </div>
+    </div>
+    <div id="list"></div>
+  </div>
+
+  <!-- View -->
+  <div id="view-wrap">
+    <div id="info-bar">Double-click an item on the left to start viewing</div>
+    <div id="canvas-wrap" tabindex="0"
+         onmousemove="onMouseMove(event)"
+         onmousedown="onMouseDown(event)"
+         onmouseup="onMouseUp(event)"
+         ondblclick="onDblClick(event)"
+         oncontextmenu="onCtxMenu(event)"
+         onwheel="onWheel(event)"
+         onkeydown="onKeyDown(event)"
+         onkeyup="onKeyUp(event)"
+         onclick="this.focus()">
+      <div id="placeholder">
+        <div class="icon">🖥</div>
+        <p>Connect and select a window or monitor</p>
+      </div>
+      <img id="remote-img" src="" alt="" style="display:none" draggable="false">
+      <div id="cursor-info"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+"use strict";
+
+// ── State ─────────────────────────────────────────────────────────────────
+let ws       = null;
+let items    = [];       // { _kind, ...fields }
+let targetW  = 1;
+let targetH  = 1;
+let activeIdx = -1;
+
+// ── WebSocket ─────────────────────────────────────────────────────────────
+function toggleConnect() {
+  if (ws && ws.readyState <= 1) { ws.close(); return; }
+  const addr = document.getElementById("server-addr").value.trim();
+  const url  = addr.startsWith("ws") ? addr : "ws://" + addr;
+  setStatus("Connecting…", "busy");
+
+  ws = new WebSocket(url);
+
+  ws.onopen = () => {
+    setStatus("Connected ✓", "ok");
+    document.getElementById("btn-connect").textContent  = "Disconnect";
+    document.getElementById("btn-refresh").disabled     = false;
+    refreshList();
+  };
+
+  ws.onmessage = (e) => handleMsg(JSON.parse(e.data));
+
+  ws.onclose = () => {
+    setStatus("Disconnected", "err");
+    document.getElementById("btn-connect").textContent = "Connect";
+    document.getElementById("btn-refresh").disabled    = true;
+    ws = null;
+  };
+
+  ws.onerror = () => setStatus("Error — check server address", "err");
+}
+
+function send(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN)
+    ws.send(JSON.stringify(obj));
+}
+
+function refreshList() {
+  send({ type: "list_monitors" });
+  send({ type: "list_windows"  });
+}
+
+// ── Message handler ───────────────────────────────────────────────────────
+function handleMsg(msg) {
+  if (msg.type === "monitors") {
+    const mons = msg.monitors.map(m => ({ _kind: "monitor", ...m }));
+    items = mons.concat(items.filter(i => i._kind === "window"));
+    applyFilter();
+  } else if (msg.type === "windows") {
+    const wins = msg.windows.map(w => ({ _kind: "window", ...w }));
+    items = items.filter(i => i._kind === "monitor").concat(wins);
+    applyFilter();
+  } else if (msg.type === "frame") {
+    targetW = msg.width;
+    targetH = msg.height;
+    const img = document.getElementById("remote-img");
+    img.src = "data:image/jpeg;base64," + msg.data;
+    img.style.display = "block";
+    document.getElementById("placeholder").style.display = "none";
+  } else if (msg.type === "selected") {
+    document.getElementById("info-bar").textContent =
+      "Viewing: " + msg.mode + (msg.hwnd ? "  (hwnd " + msg.hwnd + ")" : "");
+  } else if (msg.type === "error") {
+    setStatus("Server: " + msg.msg, "err");
+  }
+}
+
+// ── List rendering ────────────────────────────────────────────────────────
+let visibleItems = [];
+
+function applyFilter() {
+  const q = document.getElementById("filter").value.toLowerCase();
+  visibleItems = items.filter(i => {
+    const text = (i._kind + " " + (i.title || "") + " " + (i.process || "")).toLowerCase();
+    return !q || text.includes(q);
+  });
+  renderList();
+}
+
+function renderList() {
+  const el = document.getElementById("list");
+  el.innerHTML = "";
+  visibleItems.forEach((item, idx) => {
+    const div = document.createElement("div");
+    div.className = "list-item" + (idx === activeIdx ? " active" : "");
+    if (item._kind === "monitor") {
+      const r = item.rect;
+      div.innerHTML = `<span class="tag tag-mon">MON</span>
+        <span class="title">${item.primary ? "Primary" : "Secondary"} monitor</span>
+        <div class="sub">${r[2]-r[0]}×${r[3]-r[1]}  at (${r[0]}, ${r[1]})</div>`;
+    } else {
+      div.innerHTML = `<span class="tag tag-win">WIN</span>
+        <span class="title">${esc(item.title)}</span>
+        <div class="sub">${esc(item.process)}</div>`;
+    }
+    div.ondblclick = () => selectItem(idx);
+    el.appendChild(div);
+  });
+}
+
+function selectItem(idx) {
+  activeIdx = idx;
+  renderList();
+  const item = visibleItems[idx];
+  if (item._kind === "monitor") {
+    send({ type: "select_monitor", rect: item.rect });
+  } else {
+    send({ type: "select_window", hwnd: item.hwnd });
+  }
+  document.getElementById("canvas-wrap").focus();
+}
+
+// ── Coordinate mapping ────────────────────────────────────────────────────
+function canvasToTarget(clientX, clientY) {
+  const img  = document.getElementById("remote-img");
+  const rect = img.getBoundingClientRect();
+  const rx   = clientX - rect.left;
+  const ry   = clientY - rect.top;
+  if (rect.width <= 0 || rect.height <= 0) return [0, 0];
+  const x = Math.round(rx * targetW / rect.width);
+  const y = Math.round(ry * targetH / rect.height);
+  return [
+    Math.max(0, Math.min(x, targetW - 1)),
+    Math.max(0, Math.min(y, targetH - 1))
+  ];
+}
+
+// ── Mouse events ──────────────────────────────────────────────────────────
+function onMouseMove(e) {
+  const [x, y] = canvasToTarget(e.clientX, e.clientY);
+  document.getElementById("cursor-info").textContent = `${x}, ${y}`;
+  send({ type: "mouse", event: "move", x, y });
+}
+function onMouseDown(e) {
+  if (e.button === 2) return; // handled by onCtxMenu
+  const [x, y] = canvasToTarget(e.clientX, e.clientY);
+  send({ type: "mouse", event: "down", x, y, button: e.button === 0 ? 0 : 2 });
+}
+function onMouseUp(e) {
+  const [x, y] = canvasToTarget(e.clientX, e.clientY);
+  send({ type: "mouse", event: "up", x, y, button: e.button === 0 ? 0 : 2 });
+}
+function onDblClick(e) {
+  const [x, y] = canvasToTarget(e.clientX, e.clientY);
+  send({ type: "mouse", event: "dblclick", x, y, button: 0 });
+}
+function onCtxMenu(e) {
+  e.preventDefault();
+  const [x, y] = canvasToTarget(e.clientX, e.clientY);
+  send({ type: "mouse", event: "down", x, y, button: 2 });
+  setTimeout(() => send({ type: "mouse", event: "up", x, y, button: 2 }), 60);
+}
+function onWheel(e) {
+  e.preventDefault();
+  const [x, y] = canvasToTarget(e.clientX, e.clientY);
+  send({ type: "mouse", event: "scroll", x, y, button: e.deltaY < 0 ? 1 : -1 });
+}
+
+// ── Keyboard events ───────────────────────────────────────────────────────
+// Maps KeyboardEvent.code → Windows Virtual Key code
+const CODE_TO_VK = {
+  Enter:13, Backspace:8, Tab:9, Escape:27, Delete:46, Insert:45,
+  Home:36, End:35, PageUp:33, PageDown:34,
+  ArrowLeft:37, ArrowUp:38, ArrowRight:39, ArrowDown:40,
+  F1:112,F2:113,F3:114,F4:115,F5:116,F6:117,
+  F7:118,F8:119,F9:120,F10:121,F11:122,F12:123,
+  ControlLeft:162, ControlRight:163,
+  AltLeft:164,     AltRight:165,
+  ShiftLeft:160,   ShiftRight:161,
+  MetaLeft:91,     MetaRight:92,
+  Space:32,
+  Comma:188, Period:190, Minus:189, Equal:187,
+  Semicolon:186, Slash:191, Backslash:220,
+  BracketLeft:219, BracketRight:221, Backquote:192, Quote:222,
+  // Digits
+  Digit0:48,Digit1:49,Digit2:50,Digit3:51,Digit4:52,
+  Digit5:53,Digit6:54,Digit7:55,Digit8:56,Digit9:57,
+  // Letters A–Z
+  ...Object.fromEntries([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c,i)=>[`Key${c}`,65+i])),
+  // Numpad
+  Numpad0:96,Numpad1:97,Numpad2:98,Numpad3:99,Numpad4:100,
+  Numpad5:101,Numpad6:102,Numpad7:103,Numpad8:104,Numpad9:105,
+  NumpadMultiply:106,NumpadAdd:107,NumpadSubtract:109,
+  NumpadDecimal:110,NumpadDivide:111,
+};
+
+function onKeyDown(e) {
+  // Let browser shortcuts through (Ctrl+T, Ctrl+W, F12, etc.)
+  if (e.ctrlKey && ['t','w','n','r'].includes(e.key.toLowerCase())) return;
+  if (e.key === 'F12') return;
+
+  e.preventDefault();
+  const vk = CODE_TO_VK[e.code];
+  if (vk) send({ type: "key", vk, action: "down" });
+
+  // Send WM_CHAR for printable keys
+  if (e.key.length === 1) {
+    send({ type: "key", vk: e.key.charCodeAt(0), action: "char" });
+  }
+}
+function onKeyUp(e) {
+  e.preventDefault();
+  const vk = CODE_TO_VK[e.code];
+  if (vk) send({ type: "key", vk, action: "up" });
+}
+
+// ── FPS ───────────────────────────────────────────────────────────────────
+function onFpsChange(val) {
+  document.getElementById("fps-label").textContent = val;
+  send({ type: "set_fps", fps: parseInt(val) });
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+function setStatus(text, cls) {
+  const el = document.getElementById("status");
+  el.textContent = text;
+  el.className   = cls || "";
+}
+function esc(s) {
+  return (s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+</script>
+</body>
+</html>
