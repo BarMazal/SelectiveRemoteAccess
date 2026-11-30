@@ -198,6 +198,35 @@
     border-radius: 3px;
     pointer-events: none;
   }
+
+  /* ── Launch section ── */
+  #launch-section {
+    border-top: 1px solid var(--border);
+    padding: 6px 10px 8px;
+    flex-shrink: 0;
+  }
+  #launch-section .launch-title {
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 5px;
+    font-weight: 600;
+  }
+  #launch-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  #launch-buttons button {
+    font-size: 11px;
+    padding: 3px 8px;
+  }
+  #launch-status {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 5px;
+    min-height: 14px;
+    word-break: break-word;
+  }
 </style>
 </head>
 <body>
@@ -229,6 +258,13 @@
       </div>
     </div>
     <div id="list"></div>
+    <div id="launch-section">
+      <div class="launch-title">▶ Launch on remote screen</div>
+      <div id="launch-buttons">
+        <span style="color:var(--muted);font-size:11px">(connect first)</span>
+      </div>
+      <div id="launch-status"></div>
+    </div>
   </div>
 
   <!-- View -->
@@ -287,6 +323,9 @@ function toggleConnect() {
     setStatus("Disconnected", "err");
     document.getElementById("btn-connect").textContent = "Connect";
     document.getElementById("btn-refresh").disabled    = true;
+    document.getElementById("launch-buttons").innerHTML =
+      '<span style="color:var(--muted);font-size:11px">(connect first)</span>';
+    document.getElementById("launch-status").textContent = "";
     ws = null;
   };
 
@@ -301,6 +340,29 @@ function send(obj) {
 function refreshList() {
   send({ type: "list_monitors" });
   send({ type: "list_windows"  });
+  send({ type: "list_apps"     });
+}
+
+function renderLaunchButtons(apps) {
+  const el = document.getElementById("launch-buttons");
+  el.innerHTML = "";
+  if (!apps || apps.length === 0) {
+    el.innerHTML = '<span style="color:var(--muted);font-size:11px">No apps found on server</span>';
+    return;
+  }
+  apps.forEach(app => {
+    const btn = document.createElement("button");
+    btn.textContent = app.label;
+    btn.onclick = () => launchApp(app.id);
+    el.appendChild(btn);
+  });
+}
+
+function launchApp(appId) {
+  send({ type: "launch_app", app: appId });
+  const el = document.getElementById("launch-status");
+  el.textContent = `⏳ Launching ${appId}…`;
+  el.style.color = "var(--warn)";
 }
 
 // ── Message handler ───────────────────────────────────────────────────────
@@ -323,6 +385,14 @@ function handleMsg(msg) {
   } else if (msg.type === "selected") {
     document.getElementById("info-bar").textContent =
       "Viewing: " + msg.mode + (msg.hwnd ? "  (hwnd " + msg.hwnd + ")" : "");
+  } else if (msg.type === "app_list") {
+    renderLaunchButtons(msg.apps);
+  } else if (msg.type === "launch_result") {
+    const prefix = msg.ok ? "✓" : "✗";
+    const color  = msg.ok ? "var(--success)" : "var(--accent)";
+    const el = document.getElementById("launch-status");
+    el.textContent = `${prefix} ${msg.app}: ${msg.msg}`;
+    el.style.color = color;
   } else if (msg.type === "error") {
     setStatus("Server: " + msg.msg, "err");
   }

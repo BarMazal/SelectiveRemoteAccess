@@ -123,12 +123,30 @@ class App:
         self._filter_var.trace_add("write", self._apply_filter)
         tk.Entry(list_frame, textvariable=self._filter_var, width=30).pack(fill=tk.X)
 
-        lb_scroll = tk.Scrollbar(list_frame)
-        self._lb = tk.Listbox(list_frame, yscrollcommand=lb_scroll.set, selectmode=tk.SINGLE)
+        _lb_frame = tk.Frame(list_frame)
+        _lb_frame.pack(fill=tk.BOTH, expand=True)
+
+        lb_scroll = tk.Scrollbar(_lb_frame)
+        self._lb = tk.Listbox(_lb_frame, yscrollcommand=lb_scroll.set, selectmode=tk.SINGLE)
         lb_scroll.config(command=self._lb.yview)
         lb_scroll.pack(side=tk.RIGHT, fill=tk.Y)
         self._lb.pack(fill=tk.BOTH, expand=True)
         self._lb.bind("<Double-Button-1>", self._select_item)
+
+        # ---- launch section ----
+        _launch_outer = tk.Frame(list_frame, pady=4)
+        _launch_outer.pack(fill=tk.X)
+        tk.Label(_launch_outer, text="▶ Launch on remote screen",
+                 font=("", 8, "bold"), fg="#888").pack(anchor="w", padx=4)
+        self._launch_frame = tk.Frame(_launch_outer)
+        self._launch_frame.pack(fill=tk.X, padx=4)
+        tk.Label(self._launch_frame, text="(connect to load)",
+                 fg="#555", font=("", 8)).pack(anchor="w")
+        self._launch_status = tk.StringVar(value="")
+        self._launch_status_lbl = tk.Label(
+            _launch_outer, textvariable=self._launch_status,
+            fg="#888", font=("", 8), wraplength=270, anchor="w")
+        self._launch_status_lbl.pack(fill=tk.X, padx=4)
 
         # ---- canvas pane ----
         canvas_frame = tk.Frame(pane)
@@ -237,6 +255,21 @@ class App:
             label = f"Viewing: {mode} {'hwnd=' + str(hwnd) if hwnd else ''}"
             self.root.after(0, lambda: self._info.set(label))
 
+        elif t == "app_list":
+            apps = msg["apps"]
+            self.root.after(0, lambda a=apps: self._update_launch_buttons(a))
+
+        elif t == "launch_result":
+            ok     = msg.get("ok", False)
+            app    = msg.get("app", "")
+            text   = msg.get("msg", "")
+            prefix = "✓" if ok else "✗"
+            color  = "#4a4" if ok else "#a44"
+            self.root.after(0, lambda p=prefix, a=app, t2=text, c=color: [
+                self._launch_status.set(f"{p} {a}: {t2}"),
+                self._launch_status_lbl.config(fg=c),
+            ])
+
     # ------------------------------------------------------------------
     # List helpers
     # ------------------------------------------------------------------
@@ -244,6 +277,7 @@ class App:
     def _refresh_list(self):
         self._send({"type": "list_monitors"})
         self._send({"type": "list_windows"})
+        self._send({"type": "list_apps"})
 
     def _repopulate_list(self):
         self._apply_filter()
@@ -277,6 +311,31 @@ class App:
             self._send({"type": "select_monitor", "rect": item["rect"]})
         else:
             self._send({"type": "select_window", "hwnd": item["hwnd"]})
+
+    # ------------------------------------------------------------------
+    # Launch helpers
+    # ------------------------------------------------------------------
+
+    def _update_launch_buttons(self, apps):
+        for widget in self._launch_frame.winfo_children():
+            widget.destroy()
+        if not apps:
+            tk.Label(self._launch_frame, text="(no apps available)",
+                     fg="#555", font=("", 8)).pack(anchor="w")
+            return
+        row = None
+        for i, app in enumerate(apps):
+            if i % 4 == 0:
+                row = tk.Frame(self._launch_frame)
+                row.pack(fill=tk.X)
+            tk.Button(row, text=app["label"], font=("", 8), padx=3, pady=1,
+                      command=lambda k=app["id"]: self._launch_app(k)
+                      ).pack(side=tk.LEFT, padx=1, pady=1)
+
+    def _launch_app(self, app_key):
+        self._send({"type": "launch_app", "app": app_key})
+        self._launch_status.set(f"⏳ {app_key}…")
+        self._launch_status_lbl.config(fg="#888")
 
     # ------------------------------------------------------------------
     # Frame rendering

@@ -10,6 +10,10 @@ import json
 import base64
 import io
 import sys
+import os
+import subprocess
+import glob
+import shutil
 from ctypes import windll, wintypes
 
 try:
@@ -40,6 +44,156 @@ except ImportError:
 
 PORT = 8765
 JPEG_QUALITY = 70
+
+
+# ---------------------------------------------------------------------------
+# App launching — catalog and helpers
+# ---------------------------------------------------------------------------
+
+def _find_exe(*candidates):
+    for path in candidates:
+        if '*' in path:
+            found = glob.glob(path)
+            if found:
+                return found[0]
+        elif os.path.exists(path):
+            return path
+    return None
+
+
+def _build_app_catalog():
+    u = os.environ.get("USERNAME", "")
+    entries = [
+        ("chrome",      "Chrome",      _find_exe(
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        )),
+        ("explorer",    "Explorer",    r"C:\Windows\explorer.exe"),
+        ("powershell",  "PowerShell",  r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"),
+        ("cmd",         "CMD",         r"C:\Windows\System32\cmd.exe"),
+        ("notepad",     "Notepad",     r"C:\Windows\System32\notepad.exe"),
+        ("paint",       "Paint",       r"C:\Windows\System32\mspaint.exe"),
+        ("calc",        "Calculator",  r"C:\Windows\System32\calc.exe"),
+        ("vscode",      "VSCode",      _find_exe(
+            r"C:\Program Files\Microsoft VS Code\Code.exe",
+            rf"C:\Users\{u}\AppData\Local\Programs\Microsoft VS Code\Code.exe",
+        )),
+        ("claude",      "Claude",      _find_exe(
+            rf"C:\Users\{u}\AppData\Local\AnthropicClaude\Claude.exe",
+            rf"C:\Users\{u}\AppData\Roaming\Claude\Claude.exe",
+        )),
+    ]
+    catalog = {}
+    for key, label, path in entries:
+        if path and os.path.exists(path):
+            catalog[key] = {"label": label, "path": path}
+
+    wt = shutil.which("wt")
+    if wt:
+        catalog["wt"] = {"label": "Windows Terminal", "path": wt}
+
+    return catalog
+
+
+APPS = _build_app_catalog()
+
+_SW_SHOWMINIMIZED = 2
+_SW_RESTORE       = 9
+_SWP_NOACTIVATE   = 0x0010
+_SWP_NOZORDER     = 0x0004
+
+
+def get_target_monitor_rect(session):
+    """Return the best monitor rect for launching a new app on the right screen."""
+    if session.mode == "monitor" and session.monitor_rect:
+        return session.monitor_rect
+
+    if session.mode == "window" and session.target_hwnd:
+        try:
+            import ctypes
+            MONITOR_DEFAULTTONEAREST = 2
+            hmon = ctypes.windll.user32.MonitorFromWindow(
+                session.target_hwnd, MONITOR_DEFAULTTONEAREST
+            )
+            info = win32api.GetMonitorInfo(hmon)
+            return list(info["Work"])
+        except Exception:
+            pass
+
+    for m in list_monitors():
+        if m["primary"]:
+            return m["rect"]
+    mons = list_monitors()
+    return mons[0]["rect"] if mons else [0, 0, 1920, 1080]
+
+
+async def launch_app_on_monitor(app_key, monitor_rect):
+    """
+    Launch an app on the given monitor without flashing on the wrong screen first.
+
+    Chrome: uses --window-position flag so the first visible frame is already there.
+    Others: SW_SHOWMINIMIZED launches straight to the taskbar (no visible frame on any
+            screen), then we find the HWND, SetWindowPos to the target rect, and
+            ShowWindow(SW_RESTORE) so the window's first visible frame is on the right
+            monitor.
+    """
+    info = APPS.get(app_key)
+    if not info:
+        return False, f"'{app_key}' not available on this machine"
+
+    exe = info["path"]
+    x = int(monitor_rect[0])
+    y = int(monitor_rect[1])
+    r = int(monitor_rect[2])
+    b = int(monitor_rect[3])
+    w, h = r - x, b - y
+
+    # Chrome supports --window-position, so the window goes straight to the right spot
+    if app_key == "chrome":
+        subprocess.Popen([exe, "--new-window",
+                          f"--window-position={x},{y}",
+                          f"--window-size={w},{h}"])
+        return True, "Chrome launched"
+
+    # Launch minimized to taskbar — never renders on any screen
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = _SW_SHOWMINIMIZED
+
+    try:
+        proc = subprocess.Popen([exe], startupinfo=si)
+        pid  = proc.pid
+    except Exception as exc:
+        return False, str(exc)
+
+    # Wait up to 5 s for the new window to appear
+    hwnd = None
+    for _ in range(50):
+        await asyncio.sleep(0.1)
+
+        def _cb(h, _):
+            nonlocal hwnd
+            if hwnd:
+                return
+            try:
+                _tid, wpid = win32process.GetWindowThreadProcessId(h)
+                if wpid == pid and win32gui.IsWindow(h) and win32gui.GetWindowText(h):
+                    if win32gui.GetParent(h) == 0:   # top-level only
+                        hwnd = h
+            except Exception:
+                pass
+
+        win32gui.EnumWindows(_cb, None)
+        if hwnd:
+            break
+
+    if not hwnd:
+        return True, "Launched (window not found for repositioning)"
+
+    # Move while still minimized → first visible frame is on the right monitor
+    win32gui.SetWindowPos(hwnd, 0, x, y, w, h, _SWP_NOACTIVATE | _SWP_NOZORDER)
+    win32gui.ShowWindow(hwnd, _SW_RESTORE)
+    return True, f"Placed at ({x},{y}) {w}×{h}"
 
 
 # ---------------------------------------------------------------------------
@@ -371,6 +525,21 @@ async def handle_client(websocket):
             elif t == "key":
                 if s.mode == "window" and s.target_hwnd:
                     inject_key(s.target_hwnd, msg["vk"], msg["action"])
+
+            elif t == "list_apps":
+                apps_list = [{"id": k, "label": v["label"]} for k, v in APPS.items()]
+                await websocket.send(json.dumps({"type": "app_list", "apps": apps_list}))
+
+            elif t == "launch_app":
+                app_key = msg.get("app", "")
+                rect = get_target_monitor_rect(s)
+                ok, result_msg = await launch_app_on_monitor(app_key, rect)
+                await websocket.send(json.dumps({
+                    "type": "launch_result",
+                    "app": app_key,
+                    "ok": ok,
+                    "msg": result_msg,
+                }))
 
     except websockets.exceptions.ConnectionClosed:
         pass
