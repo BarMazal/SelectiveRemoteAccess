@@ -145,9 +145,38 @@ The interface is identical to the Python client. Works from any OS.
 
 ---
 
-## Network setup (internet access)
+## Connecting over the internet (no static IP needed)
 
-The server has **no built-in authentication**. Use an SSH tunnel for secure remote access:
+The host machine almost certainly has a **dynamic IP address** that changes.
+The easiest solution is **Tailscale** — a free, encrypted VPN that gives each of
+your devices a permanent private address (`100.x.x.x`) regardless of where they are
+or what their real IP is.
+
+### One-time setup (do this once on each machine)
+
+1. Go to **tailscale.com**, create a free account, and download the client for
+   Windows (or Android/iOS/macOS).
+2. Install and sign in on **both** the host machine and your client machine (or phone).
+3. Open **tailscale.com/admin** in a browser — you will see both devices listed with
+   their `100.x.x.x` addresses. Note the host machine's address, e.g. `100.64.0.5`.
+
+That is it. The two devices are now on a private encrypted network that only your
+account can see. No port forwarding, no router settings, no static IP needed.
+
+### Connecting
+
+- In the client's **Server** field enter the host's Tailscale address: `100.64.0.5:8765`
+- Everything else works exactly the same as on a local network.
+
+**Security:** Tailscale uses WireGuard end-to-end encryption. Only devices logged into
+your account can reach each other. No one on the internet can connect to your server —
+there is no open port to attack.
+
+---
+
+## Network setup (SSH tunnel — alternative)
+
+If you cannot install Tailscale, use an SSH tunnel instead:
 
 ```bash
 # On your machine — replace user and host-ip
@@ -155,7 +184,7 @@ ssh -L 8765:localhost:8765 user@host-ip
 ```
 
 Then connect the client to `localhost:8765`. All traffic goes through the encrypted
-SSH channel and the server port never needs to be exposed to the internet.
+SSH channel. This requires the host to have SSH enabled and a known IP/hostname.
 
 ---
 
@@ -179,6 +208,85 @@ SSH channel and the server port never needs to be exposed to the internet.
 - Drag-and-drop between applications is not supported.
 - Clipboard is not synchronized (copy on host, paste on host).
 - No audio forwarding.
+
+---
+
+---
+
+## End-to-end test walkthrough
+
+This is the full sequence from zero to working remote access over the internet.
+
+### Step 1 — Install Tailscale (both machines, one time)
+
+1. On both the **host** (remote PC) and your **client** machine:
+   - Download from **tailscale.com** and install.
+   - Sign in with the same account.
+2. Open **tailscale.com/admin**, find the host machine's address — something like `100.64.0.5`.
+   Write it down.
+
+### Step 2 — Set up the host machine
+
+You can do this via any existing remote access (Google Remote Desktop, TeamViewer,
+physically sitting at the PC — anything).
+
+```powershell
+# 1. Clone the project
+git clone https://github.com/BarMazal/SelectiveRemoteAccess.git
+cd SelectiveRemoteAccess
+
+# 2. Install dependencies
+.\install.ps1
+```
+
+Then:
+- Arrange the windows you want to control on the **screen you are assigning** to remote
+  access. If you have two monitors, move those windows to monitor 2.
+- Start the server — no arguments needed:
+
+```
+python server.py
+```
+
+You should see:
+```
+Remote Window Server listening on ws://0.0.0.0:8765
+```
+
+If Windows Firewall asks, click **Allow** (or run the firewall command from the
+"Starting the server" section above). The server keeps running in the background —
+the local user can keep working normally.
+
+### Step 3 — Connect from the client machine
+
+**Option A — Python client:**
+```
+python client.py
+```
+
+**Option B — Browser client:**
+Open `client.html` in Chrome or Edge (no install needed).
+
+In either client:
+1. In the **Server** field enter the host's Tailscale address: `100.64.0.5:8765`
+2. Click **Connect** — status turns green.
+3. Click **Refresh list** — the left panel fills with windows and monitors.
+4. **Double-click** any item to start viewing and controlling it.
+
+To launch a new app on the remote screen, click one of the buttons in the
+**"Launch on remote screen"** panel at the bottom of the sidebar.
+
+### Parameters summary
+
+Neither the server nor the clients take command-line arguments — everything is
+configured through the UI:
+
+| Setting | Where | Default |
+|---|---|---|
+| Server address | Client UI — Server field | `localhost:8765` |
+| FPS | Client UI — FPS slider | 10 |
+| Target window / monitor | Client UI — double-click list item | none |
+| Server port | Edit `PORT = 8765` in `server.py` | 8765 |
 
 ---
 
