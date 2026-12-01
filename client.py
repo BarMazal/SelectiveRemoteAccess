@@ -196,6 +196,7 @@ class App:
                 self.ws = await websockets.connect(addr)
                 self._status.set("Connected ✓")
                 self._btn_connect.config(text="Disconnect", command=self._do_disconnect)
+                self._refresh_list()
                 await self._ws_recv_loop()
             except Exception as exc:
                 self._status.set(f"Error: {exc}")
