@@ -235,8 +235,7 @@ def list_windows():
 
 def list_monitors():
     monitors = []
-
-    def callback(hmon, _hdc, _rect, _data):
+    for hmon, _hdc, _rect in win32api.EnumDisplayMonitors(None, None):
         info = win32api.GetMonitorInfo(hmon)
         r = info["Monitor"]
         monitors.append({
@@ -245,9 +244,6 @@ def list_monitors():
             "width": r[2] - r[0],
             "height": r[3] - r[1],
         })
-        return True
-
-    win32api.EnumDisplayMonitors(None, None, callback, None)
     return monitors
 
 
