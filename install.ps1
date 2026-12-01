@@ -1,9 +1,4 @@
 #Requires -Version 5.1
-<#
-.SYNOPSIS
-    Installs SelectiveRemoteAccess into a local virtual environment (.venv)
-    and creates launcher scripts that activate the venv automatically.
-#>
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -12,7 +7,7 @@ Write-Host ""
 Write-Host "=== SelectiveRemoteAccess Installer ===" -ForegroundColor Cyan
 Write-Host ""
 
-# ── 1. Python check ──────────────────────────────────────────────────────────
+# -- 1. Python check ----------------------------------------------------------
 $python = $null
 foreach ($cmd in @("python", "python3", "py")) {
     try {
@@ -31,12 +26,12 @@ if (-not $python) {
     exit 1
 }
 
-# ── 2. Create virtual environment ────────────────────────────────────────────
+# -- 2. Create virtual environment --------------------------------------------
 $venvDir    = Join-Path $PSScriptRoot ".venv"
 $venvPython = Join-Path $venvDir "Scripts\python.exe"
 
 if (Test-Path $venvPython) {
-    Write-Host "Virtual environment already exists — reusing it." -ForegroundColor Green
+    Write-Host "Virtual environment already exists -- reusing it." -ForegroundColor Green
 } else {
     Write-Host ""
     Write-Host "Creating virtual environment in .venv ..." -ForegroundColor Yellow
@@ -48,12 +43,12 @@ if (Test-Path $venvPython) {
     Write-Host "  .venv created." -ForegroundColor Green
 }
 
-# ── 3. Upgrade pip inside the venv ───────────────────────────────────────────
+# -- 3. Upgrade pip inside the venv -------------------------------------------
 Write-Host ""
 Write-Host "Upgrading pip..." -ForegroundColor Yellow
 & $venvPython -m pip install --upgrade pip --quiet
 
-# ── 4. Install requirements ───────────────────────────────────────────────────
+# -- 4. Install requirements --------------------------------------------------
 $reqFile = Join-Path $PSScriptRoot "requirements.txt"
 if (-not (Test-Path $reqFile)) {
     Write-Host "requirements.txt not found. Run from the project folder." -ForegroundColor Red
@@ -67,9 +62,9 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-# ── 5. pywin32 post-install ───────────────────────────────────────────────────
-# After 'pip install pywin32' the DLLs must be copied into the right place.
-# pywin32_postinstall.py -install does exactly that and lives in the venv's Scripts folder.
+# -- 5. pywin32 post-install --------------------------------------------------
+# After 'pip install pywin32' the DLLs must be copied into place.
+# pywin32_postinstall.py -install does that and lives in the venv Scripts folder.
 Write-Host ""
 Write-Host "Running pywin32 post-install..." -ForegroundColor Yellow
 $postInstallScript = Join-Path $venvDir "Scripts\pywin32_postinstall.py"
@@ -78,13 +73,13 @@ if (Test-Path $postInstallScript) {
     if ($LASTEXITCODE -eq 0) {
         Write-Host "  pywin32 post-install done." -ForegroundColor Green
     } else {
-        Write-Host "  pywin32 post-install reported an error — continuing anyway." -ForegroundColor Yellow
+        Write-Host "  pywin32 post-install reported an error -- continuing anyway." -ForegroundColor Yellow
     }
 } else {
-    Write-Host "  pywin32_postinstall.py not found in .venv\Scripts — skipping." -ForegroundColor Yellow
+    Write-Host "  pywin32_postinstall.py not found -- skipping." -ForegroundColor Yellow
 }
 
-# ── 6. Verify pywin32 works ───────────────────────────────────────────────────
+# -- 6. Verify pywin32 --------------------------------------------------------
 Write-Host ""
 Write-Host "Verifying pywin32..." -ForegroundColor Yellow
 $check = & $venvPython -c "import win32api; print('OK')" 2>&1
@@ -96,25 +91,25 @@ if ($check -eq "OK") {
     Write-Host "  https://github.com/mhammond/pywin32#installing" -ForegroundColor Red
 }
 
-# ── 7. Create .bat launchers ──────────────────────────────────────────────────
+# -- 7. Create .bat launchers -------------------------------------------------
 $serverBat = Join-Path $PSScriptRoot "start-server.bat"
 $clientBat = Join-Path $PSScriptRoot "start-client.bat"
 
-@"
+Set-Content -Path $serverBat -Encoding ASCII -Value @'
 @echo off
 title SelectiveRemoteAccess - SERVER
 call "%~dp0.venv\Scripts\activate.bat"
 echo Starting server on port 8765...
 python "%~dp0server.py"
 pause
-"@ | Set-Content $serverBat -Encoding ASCII
+'@
 
-@"
+Set-Content -Path $clientBat -Encoding ASCII -Value @'
 @echo off
 title SelectiveRemoteAccess - CLIENT
 call "%~dp0.venv\Scripts\activate.bat"
 python "%~dp0client.py"
-"@ | Set-Content $clientBat -Encoding ASCII
+'@
 
 Write-Host ""
 Write-Host "=== Installation complete ===" -ForegroundColor Green
