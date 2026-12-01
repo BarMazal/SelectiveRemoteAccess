@@ -65,7 +65,17 @@ touch the monitor you are assigned.
    ```powershell
    .\install.ps1
    ```
-   This installs all Python packages and creates `start-server.bat` / `start-client.bat`.
+   This creates a `.venv` virtual environment, installs all Python packages into it,
+   runs the pywin32 post-install step (which copies the required DLLs), and creates
+   `start-server.bat` / `start-client.bat` that activate the venv automatically.
+
+> **Note:** Always use `start-server.bat` / `start-client.bat` to launch — they handle
+> the venv activation. If you want to run `python server.py` manually, activate the
+> venv first:
+> ```powershell
+> .\.venv\Scripts\Activate.ps1
+> python server.py
+> ```
 
 ---
 
@@ -235,7 +245,7 @@ physically sitting at the PC — anything).
 git clone https://github.com/BarMazal/SelectiveRemoteAccess.git
 cd SelectiveRemoteAccess
 
-# 2. Install dependencies
+# 2. Install dependencies (creates .venv, installs packages, fixes pywin32)
 .\install.ps1
 ```
 
