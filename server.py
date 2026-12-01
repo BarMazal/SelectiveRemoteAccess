@@ -479,67 +479,81 @@ async def handle_client(websocket):
         async for raw in websocket:
             msg = json.loads(raw)
             t = msg.get("type")
+            print(f"  [{addr}] -> {t}")
 
-            if t == "list_windows":
-                await websocket.send(json.dumps({"type": "windows", "windows": list_windows()}))
+            try:
+                if t == "list_windows":
+                    wins = list_windows()
+                    print(f"  [{addr}] <- windows ({len(wins)} items)")
+                    await websocket.send(json.dumps({"type": "windows", "windows": wins}))
 
-            elif t == "list_monitors":
-                await websocket.send(json.dumps({"type": "monitors", "monitors": list_monitors()}))
+                elif t == "list_monitors":
+                    mons = list_monitors()
+                    print(f"  [{addr}] <- monitors ({len(mons)} items)")
+                    await websocket.send(json.dumps({"type": "monitors", "monitors": mons}))
 
-            elif t == "select_window":
-                s.target_hwnd = msg["hwnd"]
-                s.mode = "window"
-                s.streaming = True
-                if stream_task and not stream_task.done():
-                    stream_task.cancel()
-                stream_task = asyncio.create_task(stream())
-                await websocket.send(json.dumps({"type": "selected", "mode": "window", "hwnd": s.target_hwnd}))
+                elif t == "select_window":
+                    s.target_hwnd = msg["hwnd"]
+                    s.mode = "window"
+                    s.streaming = True
+                    if stream_task and not stream_task.done():
+                        stream_task.cancel()
+                    stream_task = asyncio.create_task(stream())
+                    await websocket.send(json.dumps({"type": "selected", "mode": "window", "hwnd": s.target_hwnd}))
 
-            elif t == "select_monitor":
-                s.monitor_rect = msg["rect"]
-                s.mode = "monitor"
-                s.streaming = True
-                if stream_task and not stream_task.done():
-                    stream_task.cancel()
-                stream_task = asyncio.create_task(stream())
-                await websocket.send(json.dumps({"type": "selected", "mode": "monitor"}))
+                elif t == "select_monitor":
+                    s.monitor_rect = msg["rect"]
+                    s.mode = "monitor"
+                    s.streaming = True
+                    if stream_task and not stream_task.done():
+                        stream_task.cancel()
+                    stream_task = asyncio.create_task(stream())
+                    await websocket.send(json.dumps({"type": "selected", "mode": "monitor"}))
 
-            elif t == "stop":
-                s.streaming = False
-                if stream_task:
-                    stream_task.cancel()
+                elif t == "stop":
+                    s.streaming = False
+                    if stream_task:
+                        stream_task.cancel()
 
-            elif t == "set_fps":
-                s.fps = max(1, min(30, int(msg.get("fps", 10))))
+                elif t == "set_fps":
+                    s.fps = max(1, min(30, int(msg.get("fps", 10))))
 
-            elif t == "mouse":
-                if s.mode == "window" and s.target_hwnd:
-                    inject_mouse(s.target_hwnd, msg["event"], msg["x"], msg["y"], msg.get("button", 0))
-                elif s.mode == "monitor" and s.monitor_rect:
-                    # Translate relative coords back to screen coords
-                    rx, ry = msg["x"], msg["y"]
-                    sx = s.monitor_rect[0] + rx
-                    sy = s.monitor_rect[1] + ry
-                    inject_monitor_input(sx, sy, msg["event"], msg.get("button", 0))
+                elif t == "mouse":
+                    if s.mode == "window" and s.target_hwnd:
+                        inject_mouse(s.target_hwnd, msg["event"], msg["x"], msg["y"], msg.get("button", 0))
+                    elif s.mode == "monitor" and s.monitor_rect:
+                        rx, ry = msg["x"], msg["y"]
+                        sx = s.monitor_rect[0] + rx
+                        sy = s.monitor_rect[1] + ry
+                        inject_monitor_input(sx, sy, msg["event"], msg.get("button", 0))
 
-            elif t == "key":
-                if s.mode == "window" and s.target_hwnd:
-                    inject_key(s.target_hwnd, msg["vk"], msg["action"])
+                elif t == "key":
+                    if s.mode == "window" and s.target_hwnd:
+                        inject_key(s.target_hwnd, msg["vk"], msg["action"])
 
-            elif t == "list_apps":
-                apps_list = [{"id": k, "label": v["label"]} for k, v in APPS.items()]
-                await websocket.send(json.dumps({"type": "app_list", "apps": apps_list}))
+                elif t == "list_apps":
+                    apps_list = [{"id": k, "label": v["label"]} for k, v in APPS.items()]
+                    print(f"  [{addr}] <- app_list ({len(apps_list)} apps)")
+                    await websocket.send(json.dumps({"type": "app_list", "apps": apps_list}))
 
-            elif t == "launch_app":
-                app_key = msg.get("app", "")
-                rect = get_target_monitor_rect(s)
-                ok, result_msg = await launch_app_on_monitor(app_key, rect)
-                await websocket.send(json.dumps({
-                    "type": "launch_result",
-                    "app": app_key,
-                    "ok": ok,
-                    "msg": result_msg,
-                }))
+                elif t == "launch_app":
+                    app_key = msg.get("app", "")
+                    rect = get_target_monitor_rect(s)
+                    ok, result_msg = await launch_app_on_monitor(app_key, rect)
+                    print(f"  [{addr}] <- launch_result {app_key}: {result_msg}")
+                    await websocket.send(json.dumps({
+                        "type": "launch_result",
+                        "app": app_key,
+                        "ok": ok,
+                        "msg": result_msg,
+                    }))
+
+            except Exception as exc:
+                print(f"  [{addr}] ERROR handling '{t}': {exc}")
+                try:
+                    await websocket.send(json.dumps({"type": "error", "msg": str(exc)}))
+                except Exception:
+                    pass
 
     except websockets.exceptions.ConnectionClosed:
         pass
