@@ -422,6 +422,45 @@ def inject_monitor_input(screen_x, screen_y, event, button=0):
     ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
 
 
+def inject_keyboard_sendinput(vk, action):
+    """
+    Inject a keystroke via SendInput (monitor mode / reliable fallback).
+    action: 'down' | 'up' | 'char'
+    """
+    import ctypes
+    INPUT_KEYBOARD  = 1
+    KEYEVENTF_KEYUP = 0x0002
+    KEYEVENTF_UNICODE = 0x0004
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", ctypes.c_ushort), ("wScan", ctypes.c_ushort),
+                    ("dwFlags", ctypes.c_ulong), ("time", ctypes.c_ulong),
+                    ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong))]
+
+    class INPUT(ctypes.Structure):
+        class _I(ctypes.Union):
+            _fields_ = [("ki", KEYBDINPUT)]
+        _anonymous_ = ("_i",)
+        _fields_ = [("type", ctypes.c_ulong), ("_i", _I)]
+
+    if action == "char":
+        # Send as Unicode so any character works regardless of keyboard layout
+        for direction in (0, KEYEVENTF_KEYUP):
+            inp = INPUT(type=INPUT_KEYBOARD)
+            inp.ki.wVk = 0
+            inp.ki.wScan = vk  # Unicode code point
+            inp.ki.dwFlags = KEYEVENTF_UNICODE | direction
+            ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
+    else:
+        scancode = win32api.MapVirtualKey(vk, 0)
+        flags = KEYEVENTF_KEYUP if action == "up" else 0
+        inp = INPUT(type=INPUT_KEYBOARD)
+        inp.ki.wVk = vk
+        inp.ki.wScan = scancode
+        inp.ki.dwFlags = flags
+        ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
+
+
 # ---------------------------------------------------------------------------
 # WebSocket session handler
 # ---------------------------------------------------------------------------
@@ -524,7 +563,9 @@ async def handle_client(websocket):
                         inject_monitor_input(sx, sy, msg["event"], msg.get("button", 0))
 
                 elif t == "key":
-                    if s.mode == "window" and s.target_hwnd:
+                    if s.mode == "monitor":
+                        inject_keyboard_sendinput(msg["vk"], msg["action"])
+                    elif s.mode == "window" and s.target_hwnd:
                         inject_key(s.target_hwnd, msg["vk"], msg["action"])
 
                 elif t == "list_apps":
